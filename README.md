@@ -47,3 +47,11 @@ MIT.
 
 **Mehul Gupta**  
 **MG Labs Co**
+
+### Offline QA contract check
+
+`npm test` runs the synthetic review contract without Supabase or AI credentials. The check
+covers absent reviewers, provider errors, malformed verdicts, approval, and the
+QA inspector’s recursion guard. Tasks no longer bypass mandatory review by setting
+`qa_required: false`; enable the seeded `qa-inspector` before executing missions.
+Drafts in these tests are fixture data only and never leave the machine.
