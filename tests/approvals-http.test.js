@@ -58,3 +58,52 @@ test("backend failure is reported as retryable without leaking an upstream respo
   assert.equal(res.statusCode, 502);
   assert.equal(res.body.error, "The approval service is temporarily unavailable");
 });
+
+const row = {id:"approval-fixture", mission_id:"mission-fixture", task_id:"task-fixture", action:"save_draft", status:"pending"};
+const authHeaders = { owner: {authorization:"Bearer synthetic-owner"}, visitor: {authorization:"Bearer synthetic-visitor"} };
+const json = value => Response.json(value);
+const approvalReq = headers => ({method:"POST",headers,body:{id:row.id,action:"approve"}});
+function workflowMock(t) {
+  const effectCounts = {approvals:0,notifications:0,mission_tasks:0,missions:0,agent_events:0};
+  let status = "pending";
+  t.mock.method(globalThis,"fetch",async (resource, request) => {
+    const url = new URL(resource);
+    const owner = request.headers.Authorization === "Bearer synthetic-owner";
+    if (url.pathname === "/auth/v1/user") return json({id:owner?"owner":"visitor"});
+    const table=url.pathname.split("/").at(-1);
+    if (request.method === "GET") {
+      if (table === "approvals") return json(owner?[{...row,status}]:[]);
+      if (table === "missions") return json([{id:"mission-fixture",created_by:"owner"}]);
+      throw new Error("Unexpected fixture read");
+    }
+    if (table === "approvals") {
+      assert.equal(request.method,"PATCH");
+      assert.equal(owner,true,"Approval transition must use human actor token");
+      assert.equal(url.searchParams.get("status"),"eq.pending","Only a pending approval can transition");
+      if (status !== "pending") return json([]);
+      status = JSON.parse(request.body).status;
+    }
+    assert.ok(Object.hasOwn(effectCounts,table),"Unexpected fixture effect");
+    effectCounts[table]++;
+    return json([{...row,status}]);
+  });
+  return effectCounts;
+}
+
+test("a different signed-in user cannot resolve another owner's approval", async t => {
+  const counts = workflowMock(t);
+  const res = response();
+  await approvals(approvalReq(authHeaders.visitor),res);
+  assert.equal(res.statusCode,404);
+  assert.deepEqual(Object.values(counts),[0,0,0,0,0]);
+});
+
+test("concurrent approvals and retry yield one state transition and one effect set", async t => {
+  const counts = workflowMock(t);
+  const first = response(), second=response(), retry=response();
+  await Promise.all([approvals(approvalReq(authHeaders.owner),first),approvals(approvalReq(authHeaders.owner),second)]);
+  await approvals(approvalReq(authHeaders.owner),retry);
+  assert.deepEqual([first.statusCode,second.statusCode].sort(),[200,409]);
+  assert.equal(retry.statusCode,409);
+  assert.deepEqual(Object.values(counts),[1,1,1,1,1]);
+});
