@@ -5,7 +5,10 @@ import {body} from "../lib/validation.js";
 import {notify} from "../lib/notifications.js";
 export const methods=["GET","POST"];
 async function resolveUser(req){const token=bearerToken(req);if(req.method==="GET"&&isInternalRequest(req,"approvals:read"))return{id:null,internal:true,token:null};if(req.method==="POST"&&(isMasterRequest(req)||isScopedAutomationRequest(req))){const e=new Error("Automation credentials cannot resolve human approvals");e.code="FORBIDDEN";throw e;}return{id:(await getAuthenticatedUser(token)).id,internal:false,token};}
-export default async function(req,res){try{const user=await resolveUser(req);
+export default async function(req,res){
+ res.setHeader("Cache-Control","no-store");
+ if(!methods.includes(req.method)){res.setHeader("Allow",methods.join(", "));return res.status(405).json({error:"Method not allowed",code:"METHOD_NOT_ALLOWED"});}
+ try{const user=await resolveUser(req);
  if(req.method==="GET"){const u=new URL(req.url,"http://localhost"),id=u.searchParams.get("id"),status=u.searchParams.get("status")||"pending",missionId=u.searchParams.get("mission_id");
   if(!user.internal){if(missionId)await assertMissionOwner(missionId,user.id,user.token);if(id){const approvals=await supabaseRequest("approvals?id=eq."+encodeURIComponent(id)+"&status=eq."+encodeURIComponent(status)+"&select=*&order=created_at.desc",{accessToken:user.token});if(approvals[0])await assertApprovalOwner(id,user.id,user.token);return res.json({approvals});}
    const missions=await supabaseRequest("missions?created_by=eq."+encodeURIComponent(user.id)+"&select=id",{accessToken:user.token}),leads=await supabaseRequest("leads?created_by=eq."+encodeURIComponent(user.id)+"&select=id",{accessToken:user.token}),mids=missions.map(x=>x.id),lids=leads.map(x=>x.id),parts=[];
@@ -23,4 +26,6 @@ export default async function(req,res){try{const user=await resolveUser(req);
  if(approval.mission_id)await supabaseRequest("missions?id=eq."+encodeURIComponent(approval.mission_id),{method:"PATCH",body:{status:action==="approve"?"running":"cancelled"}});
  await supabaseRequest("agent_events",{method:"POST",body:{mission_id:approval.mission_id||null,task_id:approval.task_id||null,event_type:"approval_"+status,message:"Approval "+status,metadata:{approval_id:approval.id,action}}});
  return res.json({approval:updated,status});
-}catch(error){const code=error?.code==="FORBIDDEN"?403:error?.status||error?.code==="NOT_FOUND"?404:400;return res.status(code).json({error:error?.message||"Approval request failed",code:error?.code||"REQUEST_FAILED"});}}
+}catch(error){const status=error?.code==="FORBIDDEN"?403:error?.code==="NOT_FOUND"?404:error?.status===401?401:502;
+const message=status===403?"Forbidden":status===404?"Approval not found":status===401?"Sign in to manage approvals":"The approval service is temporarily unavailable";
+return res.status(status).json({error:message,code:error?.code||"REQUEST_FAILED"});}}
