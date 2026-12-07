@@ -55,3 +55,8 @@ covers absent reviewers, provider errors, malformed verdicts, approval, and the
 QA inspector’s recursion guard. Tasks no longer bypass mandatory review by setting
 `qa_required: false`; enable the seeded `qa-inspector` before executing missions.
 Drafts in these tests are fixture data only and never leave the machine.
+
+The offline replay also drives the real mission-engine entry point with in-memory
+database and AI responses. It proves that a synthetic task waits for an approval,
+that missing QA blocks the dependent task, and that a valid review releases it.
+Run only the replay with `node --test tests/synthetic-draft-replay.test.js`.
