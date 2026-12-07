@@ -54,6 +54,7 @@ test('synthetic replay first waits for a human, then honors mandatory QA', async
     SUPABASE_PUBLISHABLE_KEY:'fixture-db-public',
     SUPABASE_SERVICE_TOKEN:'fixture-db-service',
     AI_PROVIDER:'openai',
+    AI_ENABLE_DRAFT_PROVIDER:'1',
     AI_BASE_URL:'https://model.fixture.invalid/v1',
     OPENAI_API_KEY:'fixture-model-key'
   };

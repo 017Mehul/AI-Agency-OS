@@ -4,7 +4,7 @@ import {assertApprovalOwner,assertMissionOwner} from "../lib/authz.js";
 import {body} from "../lib/validation.js";
 import {notify} from "../lib/notifications.js";
 export const methods=["GET","POST"];
-async function resolveUser(req){const token=bearerToken(req);if(req.method==="GET"&&isInternalRequest(req,"approvals:read"))return{id:null,internal:true,token:null};if(req.method==="POST"&&isMasterRequest(req))return{id:null,internal:true,token:null};if(req.method==="POST"&&isScopedAutomationRequest(req)){const e=new Error("Scoped automation credentials cannot resolve approvals");e.code="FORBIDDEN";throw e;}return{id:(await getAuthenticatedUser(token)).id,internal:false,token};}
+async function resolveUser(req){const token=bearerToken(req);if(req.method==="GET"&&isInternalRequest(req,"approvals:read"))return{id:null,internal:true,token:null};if(req.method==="POST"&&(isMasterRequest(req)||isScopedAutomationRequest(req))){const e=new Error("Automation credentials cannot resolve human approvals");e.code="FORBIDDEN";throw e;}return{id:(await getAuthenticatedUser(token)).id,internal:false,token};}
 export default async function(req,res){try{const user=await resolveUser(req);
  if(req.method==="GET"){const u=new URL(req.url,"http://localhost"),id=u.searchParams.get("id"),status=u.searchParams.get("status")||"pending",missionId=u.searchParams.get("mission_id");
   if(!user.internal){if(missionId)await assertMissionOwner(missionId,user.id,user.token);if(id){const approvals=await supabaseRequest("approvals?id=eq."+encodeURIComponent(id)+"&status=eq."+encodeURIComponent(status)+"&select=*&order=created_at.desc",{accessToken:user.token});if(approvals[0])await assertApprovalOwner(id,user.id,user.token);return res.json({approvals});}
